@@ -12,42 +12,97 @@ if (stage) {
   let posterReady = false;
   let wantsPlayback = false;
   let finished = false;
+  let endedNaturally = false;
   let resumeTime = 0;
+  let watchdog = 0;
+  let lastPlayedTime = 0;
+  let pendingPoster = '';
 
-  function showFinishedHouse() {
-    if (finished) return;
+  function clearWatchdog() {
+    clearTimeout(watchdog);
+    watchdog = 0;
+  }
+
+  function armWatchdog() {
+    clearWatchdog();
+    lastPlayedTime = film.currentTime;
+    watchdog = setTimeout(() => {
+      watchdog = 0;
+      if (!finished && inView && !document.hidden) showFinishedPoster();
+    }, 3000);
+  }
+
+  function preferStill() {
+    return reducedMotion.matches || connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType);
+  }
+
+  function releaseVideo() {
+    stage.classList.remove('show-video');
+    if (film.hasAttribute('src')) {
+      film.removeAttribute('src');
+      film.load();
+    }
+  }
+
+  function showFinishedPoster(quality = 'finished') {
+    clearWatchdog();
     finished = true;
+    wantsPlayback = false;
+    if (quality === 'finished') endedNaturally = false;
     film.pause();
-    portrait.srcset = portrait.dataset.finished;
-    poster.src = poster.dataset.finished;
-    // Keep the last video frame visible while the full-quality still decodes.
-    const showPoster = () => stage.classList.remove('show-video');
-    poster.addEventListener('load', showPoster, {once:true});
-    poster.decode().then(showPoster, () => {});
+    if (!stage.classList.contains('show-video')) releaseVideo();
+    const landscapeUrl = poster.dataset[quality] || poster.dataset.finished;
+    const portraitUrl = portrait.dataset[quality] || portrait.dataset.finished;
+    const target = portraitLayout.matches ? portraitUrl : landscapeUrl;
+    if (pendingPoster === target) return;
+    pendingPoster = target;
+    if (!stage.classList.contains('show-video') && poster.getAttribute('src') === landscapeUrl &&
+        portrait.getAttribute('srcset') === portraitUrl) return;
+
+    // Prime the selected still without removing the image currently on screen.
+    // If even the lightweight still is delayed, the decoded opening picture
+    // can take over while the MP4 request is cancelled.
+    const useOpening = () => {
+      if (pendingPoster === target && poster.complete && poster.naturalWidth) releaseVideo();
+    };
+    const deadline = quality === 'finished' ? setTimeout(useOpening, 600) : 0;
+    const image = new Image();
+    image.src = target;
+    image.decode().then(async () => {
+      if (pendingPoster !== target) return;
+      portrait.srcset = portraitUrl;
+      poster.src = landscapeUrl;
+      await poster.decode();
+      if (pendingPoster === target) releaseVideo();
+    }).catch(useOpening).finally(() => clearTimeout(deadline));
   }
 
   function syncPlayback() {
     if (finished) return;
-    if (reducedMotion.matches || connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) {
-      showFinishedHouse();
+    if (preferStill()) {
+      showFinishedPoster();
       return;
     }
-    const shouldPlay = posterReady && inView && !document.hidden;
-    const source = portraitLayout.matches ? film.dataset.mobile : film.dataset.desktop;
-    const changeSource = film.getAttribute('src') !== source;
-    if (shouldPlay === wantsPlayback && !(shouldPlay && changeSource)) return;
-    wantsPlayback = shouldPlay;
-    if (!shouldPlay) {
+    if (!inView || document.hidden) {
+      clearWatchdog();
+      wantsPlayback = false;
       film.pause();
       return;
     }
+    if (!watchdog) armWatchdog();
+    if (!posterReady) return;
+    const source = portraitLayout.matches ? film.dataset.mobile : film.dataset.desktop;
+    const changeSource = film.getAttribute('src') !== source;
+    if (wantsPlayback && !changeSource) return;
+    wantsPlayback = true;
     if (changeSource) {
+      if (film.hasAttribute('src')) armWatchdog();
       if (film.currentTime > 0) resumeTime = film.currentTime;
       stage.classList.remove('show-video');
       film.src = source;
     }
     film.play().catch(error => {
-      if (wantsPlayback && error.name !== 'AbortError') showFinishedHouse();
+      if (wantsPlayback && film.getAttribute('src') === source && error.name !== 'AbortError') showFinishedPoster();
     });
   }
 
@@ -58,8 +113,22 @@ if (stage) {
   film.addEventListener('playing', () => {
     if (!finished && wantsPlayback) stage.classList.add('show-video');
   });
-  film.addEventListener('ended', showFinishedHouse, {once:true});
-  film.addEventListener('error', showFinishedHouse, {once:true});
+  film.addEventListener('timeupdate', () => {
+    if (wantsPlayback && !film.paused && !film.seeking && film.currentTime > lastPlayedTime + .01) armWatchdog();
+  });
+  film.addEventListener('ended', () => {
+    if (finished) return;
+    // The video element already displays the final decoded frame. Keep that
+    // same surface, including its colour conversion, on screen after playback.
+    finished = true;
+    endedNaturally = true;
+    wantsPlayback = false;
+    clearWatchdog();
+    stage.classList.add('show-video');
+  }, {once:true});
+  film.addEventListener('error', () => {
+    if (!finished && film.hasAttribute('src')) showFinishedPoster();
+  });
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting;
@@ -68,7 +137,10 @@ if (stage) {
   }
   document.addEventListener('visibilitychange', syncPlayback);
   reducedMotion.addEventListener('change', syncPlayback);
-  portraitLayout.addEventListener('change', syncPlayback);
+  portraitLayout.addEventListener('change', () => {
+    if (finished) showFinishedPoster(endedNaturally && !preferStill() ? 'full' : 'finished');
+    else syncPlayback();
+  });
   connection?.addEventListener?.('change', syncPlayback);
   syncPlayback();
   if (!finished) {
@@ -78,6 +150,30 @@ if (stage) {
         syncPlayback();
       }));
     });
+  }
+}
+const cardPhotos = qa('img[data-home-card-src]');
+if (cardPhotos.length) {
+  function loadCardPhoto(image) {
+    for (const source of image.closest('picture')?.querySelectorAll('[data-home-card-srcset]') || []) {
+      source.srcset = source.dataset.homeCardSrcset;
+      source.removeAttribute('data-home-card-srcset');
+    }
+    image.src = image.dataset.homeCardSrc;
+    image.removeAttribute('data-home-card-src');
+  }
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          observer.unobserve(entry.target);
+          loadCardPhoto(entry.target);
+        }
+      }
+    }, { rootMargin: '160px 0px' });
+    cardPhotos.forEach(image => observer.observe(image));
+  } else {
+    cardPhotos.forEach(loadCardPhoto);
   }
 }
 const more = q('.more-nav');
