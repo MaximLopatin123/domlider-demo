@@ -1,0 +1,17 @@
+.contact-widget{position:fixed;right:24px;bottom:max(22px,env(safe-area-inset-bottom));z-index:35}
+.contact-launch{width:58px;height:58px;margin-left:auto;display:grid;place-items:center;border-radius:50%;background:var(--yellow);color:var(--ink);box-shadow:0 5px 22px #20242722;transition:background .15s,transform .15s}
+.contact-launch:hover{background:#ffd466;transform:translateY(-2px)}
+.contact-launch:active{transform:scale(.96)}
+.contact-launch svg{width:24px;height:24px}
+.contact-launch .launch-close,.is-open .launch-chat{display:none}.is-open .launch-close{display:block}
+.contact-popover{width:350px;padding:29px;border-radius:16px;background:#22282c;color:white;box-shadow:0 15px 55px #17242d26;margin-bottom:14px;position:relative;transform-origin:bottom right}
+.contact-popover h2{font-size:28px;line-height:1.13;letter-spacing:-.025em;font-weight:700;margin:9px 20px 14px 0}
+.contact-popover p{font-size:13px;line-height:1.65;color:#c4cdd3;margin:0 0 22px}
+.contact-popover .contact-caption{color:#f6c443;font-size:12px;font-weight:600;margin:0 30px 13px 0}
+.contact-popover .button{width:100%;font-size:13px;min-height:50px}
+.contact-dismiss{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:none;color:#c4cdd3}
+.contact-dismiss:hover{background:#384149;color:white}.contact-dismiss svg{width:18px;height:18px}
+.contact-popover .contact-direct{display:block;text-align:center;margin-top:15px;font-size:12px;color:#d7dfe4;text-decoration:underline;text-underline-offset:4px}
+.contact-widget :focus-visible{outline:2px solid #e1ac27;outline-offset:4px}
+@media(max-width:600px){.contact-widget{right:16px;bottom:max(16px,env(safe-area-inset-bottom))}.contact-launch{width:52px;height:52px}.contact-popover{width:min(350px,calc(100vw - 32px));padding:25px;max-height:calc(100dvh - 160px);overflow:auto}.contact-popover h2{font-size:26px}}
+@media(prefers-reduced-motion:reduce){.contact-launch{transition:none}.contact-launch:hover,.contact-launch:active{transform:none}}
